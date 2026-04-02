@@ -1,0 +1,1181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Spider-Man Web Shooter</title>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Rajdhani:wght@300;400;600&display=swap" rel="stylesheet">
+<style>
+/* ============================================
+   ROOT VARIABLES — Spider-Man color system
+   ============================================ */
+:root {
+  --red:       #e8001c;
+  --red-glow:  #ff003388;
+  --red-dim:   #7a0010;
+  --gold:      #ffb700;
+  --web-color: #ffe0e0;
+  --web-glow:  #ff4444;
+  --dark:      #06000a;
+  --darker:    #030007;
+  --panel-bg:  rgba(20,0,8,0.85);
+  --border:    rgba(232,0,28,0.3);
+}
+
+* { margin:0; padding:0; box-sizing:border-box; }
+
+body {
+  background: var(--dark);
+  overflow: hidden;
+  font-family: 'Rajdhani', sans-serif;
+  cursor: none;
+}
+
+/* ============================================
+   CUSTOM CURSOR — spider crosshair
+   ============================================ */
+#cursor {
+  position: fixed;
+  width: 28px; height: 28px;
+  pointer-events: none;
+  z-index: 9999;
+  transform: translate(-50%, -50%);
+  transition: transform 0.05s;
+}
+#cursor::before, #cursor::after {
+  content: '';
+  position: absolute;
+  background: var(--red);
+  box-shadow: 0 0 8px var(--red);
+}
+#cursor::before { width: 2px; height: 100%; left: 50%; top: 0; transform: translateX(-50%); }
+#cursor::after  { height: 2px; width: 100%; top: 50%; left: 0; transform: translateY(-50%); }
+#cursor-ring {
+  position: absolute;
+  inset: 4px;
+  border: 1px solid var(--red);
+  border-radius: 50%;
+  opacity: 0.7;
+}
+
+/* ============================================
+   MAIN CONTAINER
+   ============================================ */
+#app {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+}
+
+/* Webcam — dimmed background */
+#webcam {
+  position: absolute;
+  inset: 0;
+  width: 100%; height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+  opacity: 0.12;
+  z-index: 0;
+}
+
+/* Cinematic vignette overlay */
+#vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at center, transparent 30%, rgba(3,0,7,0.92) 100%);
+  z-index: 1;
+  pointer-events: none;
+}
+
+/* Red scan-line texture */
+#scanlines {
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    0deg,
+    transparent,
+    transparent 2px,
+    rgba(232,0,28,0.018) 2px,
+    rgba(232,0,28,0.018) 4px
+  );
+  z-index: 2;
+  pointer-events: none;
+}
+
+/* Canvas layers */
+#particleCanvas, #webCanvas {
+  position: absolute;
+  inset: 0;
+  width: 100%; height: 100%;
+  pointer-events: none;
+}
+#particleCanvas { z-index: 3; }
+#webCanvas      { z-index: 4; }
+
+/* ============================================
+   HUD — top bar
+   ============================================ */
+#hud-top {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 70px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 32px;
+  z-index: 10;
+  pointer-events: none;
+  background: linear-gradient(to bottom, rgba(6,0,10,0.95), transparent);
+  border-bottom: 1px solid var(--border);
+}
+
+.hud-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+/* Spider logo SVG badge */
+.spider-badge {
+  width: 38px; height: 38px;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.hud-title {
+  font-family: 'Bebas Neue', sans-serif;
+  font-size: 2rem;
+  letter-spacing: 4px;
+  color: var(--red);
+  text-shadow: 0 0 20px var(--red), 0 0 50px rgba(232,0,28,0.4);
+  line-height: 1;
+}
+.hud-sub {
+  font-size: 0.6rem;
+  letter-spacing: 5px;
+  color: rgba(255,255,255,0.3);
+  text-transform: uppercase;
+  margin-top: 2px;
+}
+
+.hud-right {
+  text-align: right;
+}
+.hud-status-label {
+  font-size: 0.55rem;
+  letter-spacing: 4px;
+  color: rgba(255,255,255,0.25);
+  text-transform: uppercase;
+}
+#hand-status {
+  font-family: 'Bebas Neue', sans-serif;
+  font-size: 1.1rem;
+  letter-spacing: 3px;
+  color: var(--red);
+  text-shadow: 0 0 12px var(--red);
+  transition: color 0.2s, text-shadow 0.2s;
+}
+#hand-status.ok {
+  color: #00ff88;
+  text-shadow: 0 0 12px #00ff88;
+}
+
+/* ============================================
+   GESTURE PANEL — bottom center
+   ============================================ */
+#gesture-panel {
+  position: absolute;
+  bottom: 28px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+  pointer-events: none;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+#gesture-badge {
+  padding: 7px 28px;
+  border: 1px solid rgba(232,0,28,0.4);
+  background: rgba(232,0,28,0.08);
+  color: rgba(255,100,100,0.7);
+  font-family: 'Bebas Neue', sans-serif;
+  font-size: 1rem;
+  letter-spacing: 5px;
+  border-radius: 2px;
+  transition: all 0.15s;
+  text-shadow: none;
+}
+#gesture-badge.spidey {
+  border-color: var(--red);
+  background: rgba(232,0,28,0.2);
+  color: #fff;
+  text-shadow: 0 0 12px var(--red), 0 0 30px var(--red);
+  box-shadow: 0 0 30px rgba(232,0,28,0.3), inset 0 0 20px rgba(232,0,28,0.1);
+  animation: badgePulse 0.4s ease-out;
+}
+#gesture-badge.palm {
+  border-color: #00aaff;
+  background: rgba(0,170,255,0.12);
+  color: #88ddff;
+  text-shadow: 0 0 10px #00aaff;
+}
+
+@keyframes badgePulse {
+  0%   { transform: scale(0.95); }
+  50%  { transform: scale(1.05); }
+  100% { transform: scale(1); }
+}
+
+.gesture-hint {
+  font-size: 0.58rem;
+  letter-spacing: 3px;
+  color: rgba(255,255,255,0.2);
+  text-transform: uppercase;
+}
+
+/* ============================================
+   SIDE PANELS — left & right data readouts
+   ============================================ */
+.side-panel {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 10;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+#panel-left  { left: 20px; }
+#panel-right { right: 20px; align-items: flex-end; }
+
+.data-block {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.data-label {
+  font-size: 0.5rem;
+  letter-spacing: 3px;
+  color: rgba(255,255,255,0.2);
+  text-transform: uppercase;
+}
+.data-val {
+  font-family: 'Bebas Neue', sans-serif;
+  font-size: 1.3rem;
+  letter-spacing: 2px;
+  color: var(--red);
+  text-shadow: 0 0 10px rgba(232,0,28,0.5);
+  transition: color 0.3s;
+}
+
+/* Corner web art */
+.corner-art {
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+  opacity: 0.18;
+}
+#corner-tl { top: 0; left: 0; }
+#corner-tr { top: 0; right: 0; transform: scaleX(-1); }
+#corner-bl { bottom: 0; left: 0; transform: scaleY(-1); }
+#corner-br { bottom: 0; right: 0; transform: scale(-1,-1); }
+
+/* Breathing red arc — bottom of screen */
+#arc-bottom {
+  position: absolute;
+  bottom: -60px; left: 50%;
+  transform: translateX(-50%);
+  width: 700px; height: 180px;
+  border-radius: 50%;
+  border: 1px solid rgba(232,0,28,0.25);
+  box-shadow: 0 0 40px rgba(232,0,28,0.15);
+  z-index: 5;
+  pointer-events: none;
+  animation: breathe 3s ease-in-out infinite;
+}
+@keyframes breathe {
+  0%,100% { opacity: 0.5; box-shadow: 0 0 30px rgba(232,0,28,0.1); }
+  50%      { opacity: 1;   box-shadow: 0 0 70px rgba(232,0,28,0.3); }
+}
+
+/* Web shot counter badge */
+#shot-counter {
+  position: absolute;
+  top: 90px; right: 32px;
+  z-index: 10;
+  pointer-events: none;
+  text-align: right;
+}
+.sc-label { font-size:0.5rem; letter-spacing:4px; color:rgba(255,255,255,0.2); }
+#shot-count-val {
+  font-family:'Bebas Neue',sans-serif;
+  font-size:3rem; line-height:1;
+  color: rgba(232,0,28,0.15);
+  text-shadow: 0 0 30px rgba(232,0,28,0.1);
+  transition: color 0.1s, text-shadow 0.1s;
+}
+#shot-count-val.flash {
+  color: var(--red);
+  text-shadow: 0 0 40px var(--red), 0 0 80px rgba(232,0,28,0.5);
+}
+
+/* ============================================
+   LOADING SCREEN
+   ============================================ */
+#loading {
+  position: fixed;
+  inset: 0;
+  background: var(--darker);
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+  transition: opacity 0.7s;
+}
+
+.load-spider {
+  width: 80px; height: 80px;
+  animation: spiderSpin 2s linear infinite;
+  opacity: 0.9;
+}
+@keyframes spiderSpin {
+  0%   { transform: rotate(0deg) scale(1); filter: drop-shadow(0 0 8px var(--red)); }
+  50%  { transform: rotate(180deg) scale(1.1); filter: drop-shadow(0 0 20px var(--red)); }
+  100% { transform: rotate(360deg) scale(1); filter: drop-shadow(0 0 8px var(--red)); }
+}
+
+.load-title {
+  font-family: 'Bebas Neue', sans-serif;
+  font-size: 2.2rem;
+  letter-spacing: 8px;
+  color: var(--red);
+  text-shadow: 0 0 30px var(--red);
+}
+
+.load-bar-wrap {
+  width: 220px; height: 2px;
+  background: rgba(232,0,28,0.15);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.load-bar {
+  height: 100%;
+  background: var(--red);
+  box-shadow: 0 0 10px var(--red);
+  animation: loadFill 1.8s ease-out forwards;
+}
+@keyframes loadFill { from { width:0; } to { width:100%; } }
+
+#load-msg {
+  font-size: 0.6rem;
+  letter-spacing: 4px;
+  color: rgba(255,255,255,0.25);
+  text-transform: uppercase;
+}
+</style>
+</head>
+<body>
+
+<!-- Custom cursor -->
+<div id="cursor"><div id="cursor-ring"></div></div>
+
+<!-- Loading screen -->
+<div id="loading">
+  <!-- Animated spider SVG -->
+  <svg class="load-spider" viewBox="0 0 80 80" fill="none">
+    <ellipse cx="40" cy="38" rx="14" ry="18" fill="#e8001c"/>
+    <ellipse cx="40" cy="26" rx="10" ry="10" fill="#c8001a"/>
+    <!-- eyes -->
+    <ellipse cx="35" cy="24" rx="5" ry="4" fill="white" opacity="0.9"/>
+    <ellipse cx="45" cy="24" rx="5" ry="4" fill="white" opacity="0.9"/>
+    <!-- legs -->
+    <line x1="26" y1="32" x2="8"  y2="22" stroke="#e8001c" stroke-width="2.5" stroke-linecap="round"/>
+    <line x1="26" y1="37" x2="6"  y2="35" stroke="#e8001c" stroke-width="2.5" stroke-linecap="round"/>
+    <line x1="26" y1="42" x2="8"  y2="52" stroke="#e8001c" stroke-width="2.5" stroke-linecap="round"/>
+    <line x1="54" y1="32" x2="72" y2="22" stroke="#e8001c" stroke-width="2.5" stroke-linecap="round"/>
+    <line x1="54" y1="37" x2="74" y2="35" stroke="#e8001c" stroke-width="2.5" stroke-linecap="round"/>
+    <line x1="54" y1="42" x2="72" y2="52" stroke="#e8001c" stroke-width="2.5" stroke-linecap="round"/>
+    <!-- web lines on body -->
+    <path d="M30,28 Q40,38 50,28" stroke="rgba(0,0,0,0.3)" stroke-width="1" fill="none"/>
+    <path d="M28,34 Q40,44 52,34" stroke="rgba(0,0,0,0.3)" stroke-width="1" fill="none"/>
+  </svg>
+  <div class="load-title">WEB SHOOTER</div>
+  <div class="load-bar-wrap"><div class="load-bar"></div></div>
+  <div id="load-msg">CALIBRATING HAND SENSORS...</div>
+</div>
+
+<!-- Main app -->
+<div id="app">
+  <video id="webcam" autoplay muted playsinline></video>
+  <div id="vignette"></div>
+  <div id="scanlines"></div>
+  <canvas id="particleCanvas"></canvas>
+  <canvas id="webCanvas"></canvas>
+
+  <!-- Corner web art -->
+  <svg id="corner-tl" class="corner-art" width="220" height="220" viewBox="0 0 220 220" fill="none">
+    <line x1="0" y1="0" x2="220" y2="0" stroke="#e8001c" stroke-width="0.5"/>
+    <line x1="0" y1="0" x2="0" y2="220" stroke="#e8001c" stroke-width="0.5"/>
+    <line x1="0" y1="0" x2="200" y2="80"  stroke="#e8001c" stroke-width="0.4"/>
+    <line x1="0" y1="0" x2="130" y2="170" stroke="#e8001c" stroke-width="0.4"/>
+    <line x1="0" y1="0" x2="80"  y2="200" stroke="#e8001c" stroke-width="0.4"/>
+    <line x1="0" y1="0" x2="160" y2="130" stroke="#e8001c" stroke-width="0.4"/>
+    <path d="M50,0 Q25,25 0,50"    stroke="#e8001c" stroke-width="0.4" fill="none"/>
+    <path d="M110,0 Q55,55 0,110"  stroke="#e8001c" stroke-width="0.4" fill="none"/>
+    <path d="M170,0 Q85,85 0,170"  stroke="#e8001c" stroke-width="0.4" fill="none"/>
+    <path d="M220,0 Q110,110 0,220" stroke="#e8001c" stroke-width="0.3" fill="none"/>
+  </svg>
+  <svg id="corner-tr" class="corner-art" width="220" height="220" viewBox="0 0 220 220" fill="none">
+    <line x1="0" y1="0" x2="220" y2="0" stroke="#e8001c" stroke-width="0.5"/>
+    <line x1="0" y1="0" x2="0" y2="220" stroke="#e8001c" stroke-width="0.5"/>
+    <line x1="0" y1="0" x2="200" y2="80"  stroke="#e8001c" stroke-width="0.4"/>
+    <line x1="0" y1="0" x2="130" y2="170" stroke="#e8001c" stroke-width="0.4"/>
+    <line x1="0" y1="0" x2="80"  y2="200" stroke="#e8001c" stroke-width="0.4"/>
+    <path d="M50,0 Q25,25 0,50"    stroke="#e8001c" stroke-width="0.4" fill="none"/>
+    <path d="M110,0 Q55,55 0,110"  stroke="#e8001c" stroke-width="0.4" fill="none"/>
+    <path d="M170,0 Q85,85 0,170"  stroke="#e8001c" stroke-width="0.4" fill="none"/>
+    <path d="M220,0 Q110,110 0,220" stroke="#e8001c" stroke-width="0.3" fill="none"/>
+  </svg>
+  <svg id="corner-bl" class="corner-art" width="220" height="220" viewBox="0 0 220 220" fill="none">
+    <line x1="0" y1="0" x2="220" y2="0" stroke="#e8001c" stroke-width="0.5"/>
+    <line x1="0" y1="0" x2="0" y2="220" stroke="#e8001c" stroke-width="0.5"/>
+    <line x1="0" y1="0" x2="200" y2="80"  stroke="#e8001c" stroke-width="0.4"/>
+    <line x1="0" y1="0" x2="80"  y2="200" stroke="#e8001c" stroke-width="0.4"/>
+    <path d="M50,0 Q25,25 0,50"    stroke="#e8001c" stroke-width="0.4" fill="none"/>
+    <path d="M110,0 Q55,55 0,110"  stroke="#e8001c" stroke-width="0.4" fill="none"/>
+    <path d="M170,0 Q85,85 0,170"  stroke="#e8001c" stroke-width="0.4" fill="none"/>
+  </svg>
+  <svg id="corner-br" class="corner-art" width="220" height="220" viewBox="0 0 220 220" fill="none">
+    <line x1="0" y1="0" x2="220" y2="0" stroke="#e8001c" stroke-width="0.5"/>
+    <line x1="0" y1="0" x2="0" y2="220" stroke="#e8001c" stroke-width="0.5"/>
+    <line x1="0" y1="0" x2="200" y2="80"  stroke="#e8001c" stroke-width="0.4"/>
+    <line x1="0" y1="0" x2="80"  y2="200" stroke="#e8001c" stroke-width="0.4"/>
+    <path d="M50,0 Q25,25 0,50"    stroke="#e8001c" stroke-width="0.4" fill="none"/>
+    <path d="M110,0 Q55,55 0,110"  stroke="#e8001c" stroke-width="0.4" fill="none"/>
+    <path d="M170,0 Q85,85 0,170"  stroke="#e8001c" stroke-width="0.4" fill="none"/>
+  </svg>
+
+  <!-- Breathing arc at bottom -->
+  <div id="arc-bottom"></div>
+
+  <!-- Top HUD -->
+  <div id="hud-top">
+    <div class="hud-brand">
+      <svg class="spider-badge" viewBox="0 0 38 38" fill="none">
+        <ellipse cx="19" cy="20" rx="7" ry="9" fill="#e8001c"/>
+        <ellipse cx="19" cy="13" rx="5" ry="5" fill="#c8001a"/>
+        <ellipse cx="16.5" cy="12" rx="2.5" ry="2" fill="white" opacity="0.85"/>
+        <ellipse cx="21.5" cy="12" rx="2.5" ry="2" fill="white" opacity="0.85"/>
+        <line x1="12" y1="16" x2="4"  y2="11" stroke="#e8001c" stroke-width="1.5" stroke-linecap="round"/>
+        <line x1="12" y1="19" x2="3"  y2="19" stroke="#e8001c" stroke-width="1.5" stroke-linecap="round"/>
+        <line x1="12" y1="22" x2="4"  y2="27" stroke="#e8001c" stroke-width="1.5" stroke-linecap="round"/>
+        <line x1="26" y1="16" x2="34" y2="11" stroke="#e8001c" stroke-width="1.5" stroke-linecap="round"/>
+        <line x1="26" y1="19" x2="35" y2="19" stroke="#e8001c" stroke-width="1.5" stroke-linecap="round"/>
+        <line x1="26" y1="22" x2="34" y2="27" stroke="#e8001c" stroke-width="1.5" stroke-linecap="round"/>
+      </svg>
+      <div>
+        <div class="hud-title">SPIDER-MAN</div>
+        <div class="hud-sub">Web Shooter Interface v2.0</div>
+      </div>
+    </div>
+    <div class="hud-right">
+      <div class="hud-status-label">HAND SENSOR</div>
+      <div id="hand-status">SCANNING...</div>
+    </div>
+  </div>
+
+  <!-- Shot counter -->
+  <div id="shot-counter">
+    <div class="sc-label">WEBS SHOT</div>
+    <div id="shot-count-val">000</div>
+  </div>
+
+  <!-- Left panel -->
+  <div class="side-panel" id="panel-left">
+    <div class="data-block">
+      <div class="data-label">GESTURE</div>
+      <div class="data-val" id="dp-gesture">NONE</div>
+    </div>
+    <div class="data-block">
+      <div class="data-label">FINGERS UP</div>
+      <div class="data-val" id="dp-fingers">-</div>
+    </div>
+    <div class="data-block">
+      <div class="data-label">WEB THREADS</div>
+      <div class="data-val">7</div>
+    </div>
+  </div>
+
+  <!-- Right panel -->
+  <div class="side-panel" id="panel-right">
+    <div class="data-block">
+      <div class="data-label">FINGER X</div>
+      <div class="data-val" id="dp-x">---</div>
+    </div>
+    <div class="data-block">
+      <div class="data-label">FINGER Y</div>
+      <div class="data-val" id="dp-y">---</div>
+    </div>
+    <div class="data-block">
+      <div class="data-label">PARTICLES</div>
+      <div class="data-val" id="dp-particles">100</div>
+    </div>
+  </div>
+
+  <!-- Bottom gesture panel -->
+  <div id="gesture-panel">
+    <div id="gesture-badge">AWAITING GESTURE</div>
+    <div class="gesture-hint">&#9650; INDEX + PINKY UP &nbsp;|&nbsp; MIDDLE + RING DOWN &#9650;</div>
+  </div>
+</div>
+
+<!-- MediaPipe from CDN -->
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+<script>
+/* ============================================================
+   SPIDER-MAN WEB SHOOTER — Full JS
+   Structure:
+     1. Canvas & resize setup
+     2. Custom cursor
+     3. Particle system (background floating dots)
+     4. Impact particle burst system
+     5. Web shot class (threads + glow + burst)
+     6. Gesture detection helpers
+     7. Web Audio sound effects
+     8. MediaPipe Hands setup
+     9. Camera startup
+    10. HUD update helpers
+    11. Main animation loop
+   ============================================================ */
+
+
+// ============================================================
+// 1. CANVAS SETUP
+// ============================================================
+const pCanvas = document.getElementById('particleCanvas'); // background particles
+const wCanvas = document.getElementById('webCanvas');       // web + bursts
+const pCtx    = pCanvas.getContext('2d');
+const wCtx    = wCanvas.getContext('2d');
+
+let W, H;
+function resize() {
+  W = pCanvas.width = wCanvas.width = window.innerWidth;
+  H = pCanvas.height = wCanvas.height = window.innerHeight;
+}
+resize();
+window.addEventListener('resize', resize);
+
+
+// ============================================================
+// 2. CUSTOM CURSOR
+// ============================================================
+const cursorEl = document.getElementById('cursor');
+document.addEventListener('mousemove', e => {
+  cursorEl.style.left = e.clientX + 'px';
+  cursorEl.style.top  = e.clientY + 'px';
+});
+
+
+// ============================================================
+// 3. BACKGROUND PARTICLE SYSTEM
+//    Small floating dots that drift upward (antigravity)
+// ============================================================
+const BG_COUNT = 110;
+const bgParticles = [];
+
+class BgParticle {
+  constructor() { this.init(true); }
+
+  // true = spawn anywhere on screen, false = spawn at bottom
+  init(randomY = false) {
+    this.x     = Math.random() * W;
+    this.y     = randomY ? Math.random() * H : H + 10;
+    this.vy    = -(Math.random() * 0.6 + 0.15);   // upward speed
+    this.vx    = (Math.random() - 0.5) * 0.25;    // gentle drift
+    this.size  = Math.random() * 1.6 + 0.3;
+    this.life  = Math.random();                    // phase offset for twinkle
+    // palette: mostly white-ish, some red-tinted
+    this.red   = Math.random() < 0.35;
+  }
+
+  update(palmMode) {
+    // Palm mode = faster rise
+    const boost = palmMode ? 3.5 : 1;
+    this.y += this.vy * boost;
+    this.x += this.vx;
+    this.life += 0.02;
+    if (this.y < -10) this.init(false); // recycle
+  }
+
+  draw() {
+    const alpha = 0.15 + Math.abs(Math.sin(this.life)) * 0.45;
+    pCtx.save();
+    pCtx.globalAlpha = alpha;
+    if (this.red) {
+      pCtx.shadowBlur  = 8;
+      pCtx.shadowColor = '#ff2200';
+      pCtx.fillStyle   = '#ff6644';
+    } else {
+      pCtx.shadowBlur  = 5;
+      pCtx.shadowColor = 'rgba(255,200,200,0.5)';
+      pCtx.fillStyle   = 'rgba(255,230,230,0.9)';
+    }
+    pCtx.beginPath();
+    pCtx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+    pCtx.fill();
+    pCtx.restore();
+  }
+}
+
+for (let i = 0; i < BG_COUNT; i++) bgParticles.push(new BgParticle());
+
+
+// ============================================================
+// 4. IMPACT BURST PARTICLES
+//    Small sparks that explode at web landing point
+// ============================================================
+const burstParticles = [];
+
+class BurstParticle {
+  constructor(x, y) {
+    this.x  = x; this.y = y;
+    const angle = Math.random() * Math.PI * 2;
+    const spd   = Math.random() * 5 + 1.5;
+    this.vx = Math.cos(angle) * spd;
+    this.vy = Math.sin(angle) * spd;
+    this.size  = Math.random() * 3 + 1;
+    this.alpha = 1;
+    this.decay = Math.random() * 0.04 + 0.03;
+    this.red   = Math.random() < 0.6;
+  }
+
+  update() {
+    this.x     += this.vx;
+    this.y     += this.vy;
+    this.vy    += 0.15;       // slight gravity
+    this.alpha -= this.decay;
+    this.size  *= 0.97;
+  }
+
+  draw() {
+    if (this.alpha <= 0) return;
+    wCtx.save();
+    wCtx.globalAlpha = this.alpha;
+    wCtx.shadowBlur  = 10;
+    wCtx.shadowColor = this.red ? '#ff2200' : '#ffffff';
+    wCtx.fillStyle   = this.red ? '#ff4422' : '#ffe0e0';
+    wCtx.beginPath();
+    wCtx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+    wCtx.fill();
+    wCtx.restore();
+  }
+
+  get dead() { return this.alpha <= 0; }
+}
+
+// Spawn a burst of particles at (x, y)
+function spawnBurst(x, y, count = 22) {
+  for (let i = 0; i < count; i++) {
+    burstParticles.push(new BurstParticle(x, y));
+  }
+}
+
+
+// ============================================================
+// 5. WEB SHOT CLASS
+//    A web shot travels from bottom-center to fingertip
+//    with multiple curved threads + glow + impact ring
+// ============================================================
+const activeShots = [];
+
+class WebShot {
+  constructor(tx, ty) {
+    // Start from bottom center
+    this.ox = W / 2;
+    this.oy = H;
+    this.tx = tx;   // target fingertip
+    this.ty = ty;
+
+    this.progress = 0;      // 0 → 1: travel progress
+    this.speed    = 0.06;   // frames to reach target
+    this.done     = false;
+    this.hitFired = false;  // did we fire impact burst yet?
+
+    // Impact ring animation
+    this.ring       = false;
+    this.ringR      = 0;
+    this.ringAlpha  = 1;
+
+    // Generate 7 threads with slight spread
+    this.threads = [];
+    const THREADS = 7;
+    for (let i = 0; i < THREADS; i++) {
+      const t = i / (THREADS - 1);  // 0..1
+      const spread = (t - 0.5) * 55; // horizontal spread in px
+
+      // Control point for the bezier curve (midpoint pulled sideways)
+      const mx  = (this.ox + this.tx) / 2 + spread * 1.4;
+      const my  = (this.oy + this.ty) / 2 - 40;
+
+      const isMid = i === Math.floor(THREADS / 2);
+      this.threads.push({
+        ox:   this.ox + spread * 0.2,
+        oy:   this.oy,
+        cpx:  mx,
+        cpy:  my,
+        tx:   this.tx + spread * 0.45,
+        ty:   this.ty,
+        w:    isMid ? 2.5 : 0.7 + Math.random() * 0.8,
+        a:    isMid ? 1.0 : 0.3 + Math.random() * 0.4,
+      });
+    }
+  }
+
+  update() {
+    if (!this.ring) {
+      this.progress += this.speed;
+      if (this.progress >= 1) {
+        this.progress = 1;
+        this.ring = true;
+        if (!this.hitFired) {
+          this.hitFired = true;
+          spawnBurst(this.tx, this.ty, 28);
+          playWebSound();
+        }
+      }
+    } else {
+      // Expand and fade the impact ring
+      this.ringR    += 4;
+      this.ringAlpha -= 0.04;
+      if (this.ringAlpha <= 0) this.done = true;
+    }
+  }
+
+  // Draw a single quadratic bezier thread up to this.progress
+  _drawThread(t) {
+    const STEPS = 32;
+    const end   = Math.floor(this.progress * STEPS);
+    wCtx.beginPath();
+    for (let s = 0; s <= end; s++) {
+      const p  = s / STEPS;
+      // Quadratic Bezier: B(p) = (1-p)²·P0 + 2(1-p)p·CP + p²·P1
+      const bx = (1-p)*(1-p)*t.ox + 2*(1-p)*p*t.cpx + p*p*t.tx;
+      const by = (1-p)*(1-p)*t.oy + 2*(1-p)*p*t.cpy + p*p*t.ty;
+      s === 0 ? wCtx.moveTo(bx, by) : wCtx.lineTo(bx, by);
+    }
+    wCtx.stroke();
+  }
+
+  draw() {
+    this.threads.forEach(t => {
+      // Pass 1 — wide outer red glow
+      wCtx.save();
+      wCtx.globalAlpha = t.a * 0.35;
+      wCtx.strokeStyle = '#ff0000';
+      wCtx.lineWidth   = t.w + 6;
+      wCtx.shadowBlur  = 22;
+      wCtx.shadowColor = '#ff0000';
+      wCtx.lineCap     = 'round';
+      this._drawThread(t);
+      wCtx.restore();
+
+      // Pass 2 — mid red thread
+      wCtx.save();
+      wCtx.globalAlpha = t.a * 0.85;
+      wCtx.strokeStyle = '#cc1122';
+      wCtx.lineWidth   = t.w;
+      wCtx.shadowBlur  = 12;
+      wCtx.shadowColor = '#ff2233';
+      wCtx.lineCap     = 'round';
+      this._drawThread(t);
+      wCtx.restore();
+
+      // Pass 3 — bright white core
+      wCtx.save();
+      wCtx.globalAlpha = t.a * 0.6;
+      wCtx.strokeStyle = '#ffe8e8';
+      wCtx.lineWidth   = t.w * 0.35;
+      wCtx.shadowBlur  = 6;
+      wCtx.shadowColor = '#ffffff';
+      wCtx.lineCap     = 'round';
+      this._drawThread(t);
+      wCtx.restore();
+    });
+
+    // Impact ring
+    if (this.ring && this.ringAlpha > 0) {
+      // Outer ring
+      wCtx.save();
+      wCtx.globalAlpha = this.ringAlpha * 0.8;
+      wCtx.strokeStyle = '#ff2222';
+      wCtx.lineWidth   = 2;
+      wCtx.shadowBlur  = 25;
+      wCtx.shadowColor = '#ff0000';
+      wCtx.beginPath();
+      wCtx.arc(this.tx, this.ty, this.ringR, 0, Math.PI * 2);
+      wCtx.stroke();
+      wCtx.restore();
+
+      // Inner white flash
+      wCtx.save();
+      wCtx.globalAlpha = this.ringAlpha * 0.5;
+      wCtx.strokeStyle = '#ffffff';
+      wCtx.lineWidth   = 1;
+      wCtx.beginPath();
+      wCtx.arc(this.tx, this.ty, this.ringR * 0.5, 0, Math.PI * 2);
+      wCtx.stroke();
+      wCtx.restore();
+
+      // Spike lines
+      if (this.ringR < 40) {
+        for (let i = 0; i < 8; i++) {
+          const ang = (i / 8) * Math.PI * 2 + this.ringR * 0.05;
+          wCtx.save();
+          wCtx.globalAlpha = this.ringAlpha * 0.7;
+          wCtx.strokeStyle = '#ff4444';
+          wCtx.lineWidth   = 1;
+          wCtx.shadowBlur  = 8;
+          wCtx.shadowColor = '#ff0000';
+          wCtx.beginPath();
+          wCtx.moveTo(this.tx + Math.cos(ang) * this.ringR * 0.7,
+                      this.ty + Math.sin(ang) * this.ringR * 0.7);
+          wCtx.lineTo(this.tx + Math.cos(ang) * this.ringR * 1.5,
+                      this.ty + Math.sin(ang) * this.ringR * 1.5);
+          wCtx.stroke();
+          wCtx.restore();
+        }
+      }
+    }
+  }
+}
+
+
+// ============================================================
+// 6. GESTURE DETECTION
+// ============================================================
+
+// Is a finger extended? Compare tip y vs lower joint y
+// Lower y value = higher on screen = finger is UP
+function isUp(lm, tip, joint) {
+  return lm[tip].y < lm[joint].y;
+}
+
+// Spider-Man gesture: index (8) up, pinky (20) up
+//                     middle (12) down, ring (16) down
+function isSpidey(lm) {
+  return  isUp(lm, 8,  6)  &&   // index UP
+         !isUp(lm, 12, 10) &&   // middle DOWN
+         !isUp(lm, 16, 14) &&   // ring DOWN
+          isUp(lm, 20, 18);     // pinky UP
+}
+
+// Palm open: all 4 fingers extended
+function isPalm(lm) {
+  return isUp(lm, 8, 6) && isUp(lm, 12, 10) &&
+         isUp(lm, 16, 14) && isUp(lm, 20, 18);
+}
+
+// Count how many fingers are up
+function countFingers(lm) {
+  const tips   = [8, 12, 16, 20];
+  const joints = [6, 10, 14, 18];
+  return tips.filter((t, i) => isUp(lm, t, joints[i])).length;
+}
+
+
+// ============================================================
+// 7. WEB AUDIO SOUND EFFECTS
+//    No external files — generated with Web Audio API
+// ============================================================
+let audioCtx = null;
+
+function playWebSound() {
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const now = audioCtx.currentTime;
+
+    // Whoosh — two sawtooth oscillators swept down
+    [0, 1].forEach(i => {
+      const osc  = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(900 + i * 60, now);
+      osc.frequency.exponentialRampToValueAtTime(100, now + 0.2);
+      gain.gain.setValueAtTime(0.1, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+      osc.start(now); osc.stop(now + 0.28);
+    });
+
+    // Impact thump — filtered noise burst
+    const buf  = audioCtx.createBuffer(1, audioCtx.sampleRate * 0.1, audioCtx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let j = 0; j < data.length; j++)
+      data[j] = (Math.random()*2-1) * Math.exp(-j / (audioCtx.sampleRate * 0.018));
+    const src  = audioCtx.createBufferSource();
+    const filt = audioCtx.createBiquadFilter();
+    filt.type = 'lowpass'; filt.frequency.value = 180;
+    src.buffer = buf; src.connect(filt); filt.connect(audioCtx.destination);
+    src.start(now + 0.16);
+  } catch(e) { /* audio may be unavailable */ }
+}
+
+
+// ============================================================
+// 8. MEDIAPIPE HANDS SETUP
+// ============================================================
+const hands = new Hands({
+  locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`
+});
+
+hands.setOptions({
+  maxNumHands: 1,          // one hand only
+  modelComplexity: 1,
+  minDetectionConfidence: 0.72,
+  minTrackingConfidence:  0.55,
+});
+
+// Track state
+let fingerX = -1, fingerY = -1;
+let spideyActive = false, palmActive = false;
+let shotCount = 0;
+let lastShot  = 0;
+const COOLDOWN = 550; // ms between web shots
+
+hands.onResults(results => {
+  if (results.multiHandLandmarks?.length) {
+    const lm = results.multiHandLandmarks[0];
+
+    // Mirror X to match flipped webcam
+    fingerX = (1 - lm[8].x) * W;
+    fingerY = lm[8].y * H;
+
+    spideyActive = isSpidey(lm);
+    palmActive   = isPalm(lm);
+
+    // Shoot if spidey gesture and cooldown passed
+    if (spideyActive) {
+      const now = Date.now();
+      if (now - lastShot > COOLDOWN) {
+        lastShot = now;
+        activeShots.push(new WebShot(fingerX, fingerY));
+        shotCount++;
+        updateHUD('shoot');
+      }
+    }
+
+    updateHUD('hand', lm);
+  } else {
+    // No hand detected
+    fingerX = fingerY = -1;
+    spideyActive = palmActive = false;
+    updateHUD('none');
+  }
+});
+
+
+// ============================================================
+// 9. CAMERA STARTUP
+// ============================================================
+const video   = document.getElementById('webcam');
+const loadDiv = document.getElementById('loading');
+const loadMsg = document.getElementById('load-msg');
+
+async function startCamera() {
+  loadMsg.textContent = 'REQUESTING CAMERA...';
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: 640, height: 480 }, audio: false
+    });
+    video.srcObject = stream;
+    video.onloadedmetadata = () => {
+      loadMsg.textContent = 'ACTIVATING WEB SENSORS...';
+      const cam = new Camera(video, {
+        onFrame: async () => { await hands.send({ image: video }); },
+        width: 640, height: 480
+      });
+      cam.start();
+      // Hide loading screen after delay
+      setTimeout(() => {
+        loadDiv.style.opacity = '0';
+        setTimeout(() => loadDiv.remove(), 700);
+      }, 1600);
+    };
+  } catch(e) {
+    loadMsg.textContent = 'CAMERA ACCESS DENIED — PLEASE ALLOW & REFRESH';
+    loadMsg.style.color = '#ff4466';
+  }
+}
+
+
+// ============================================================
+// 10. HUD UPDATE HELPERS
+// ============================================================
+const elHandStatus  = document.getElementById('hand-status');
+const elBadge       = document.getElementById('gesture-badge');
+const elDpGesture   = document.getElementById('dp-gesture');
+const elDpFingers   = document.getElementById('dp-fingers');
+const elDpX         = document.getElementById('dp-x');
+const elDpY         = document.getElementById('dp-y');
+const elShotCount   = document.getElementById('shot-count-val');
+
+function updateHUD(event, lm) {
+  if (event === 'none') {
+    elHandStatus.textContent = 'SCANNING...';
+    elHandStatus.className   = '';
+    elBadge.textContent      = 'AWAITING GESTURE';
+    elBadge.className        = '';
+    elDpGesture.textContent  = 'NONE';
+    elDpFingers.textContent  = '-';
+    elDpX.textContent = elDpY.textContent = '---';
+    return;
+  }
+
+  elHandStatus.textContent = 'DETECTED';
+  elHandStatus.className   = 'ok';
+  elDpX.textContent        = Math.round(fingerX);
+  elDpY.textContent        = Math.round(fingerY);
+  elDpFingers.textContent  = lm ? countFingers(lm) : '-';
+
+  if (spideyActive) {
+    elBadge.textContent     = '🕷 WEB SHOOTING!';
+    elBadge.className       = 'spidey';
+    elDpGesture.textContent = 'SPIDEY';
+    elDpGesture.style.color = '#e8001c';
+  } else if (palmActive) {
+    elBadge.textContent     = '✋ LEVITATE MODE';
+    elBadge.className       = 'palm';
+    elDpGesture.textContent = 'PALM';
+    elDpGesture.style.color = '#00aaff';
+  } else {
+    elBadge.textContent     = 'GESTURE NOT MATCHED';
+    elBadge.className       = '';
+    elDpGesture.textContent = 'TRACKING';
+    elDpGesture.style.color = '';
+  }
+
+  if (event === 'shoot') {
+    // Update shot counter with flash effect
+    const val  = String(shotCount).padStart(3, '0');
+    elShotCount.textContent = val;
+    elShotCount.className   = 'flash';
+    setTimeout(() => { elShotCount.className = ''; }, 200);
+  }
+}
+
+
+// ============================================================
+// 11. DRAW FINGERTIP CROSSHAIR
+// ============================================================
+function drawCrosshair(x, y, active) {
+  if (x < 0) return;
+  const col  = active ? '#ff2222' : 'rgba(255,80,80,0.4)';
+  const glow = active ? '#ff0000' : 'rgba(255,0,0,0.2)';
+  const size = 14;
+
+  wCtx.save();
+  wCtx.globalAlpha = active ? 0.95 : 0.45;
+  wCtx.strokeStyle = col;
+  wCtx.lineWidth   = 1.2;
+  wCtx.shadowBlur  = active ? 18 : 6;
+  wCtx.shadowColor = glow;
+
+  // Crosshair lines
+  wCtx.beginPath();
+  wCtx.moveTo(x - size, y); wCtx.lineTo(x + size, y);
+  wCtx.moveTo(x, y - size); wCtx.lineTo(x, y + size);
+  wCtx.stroke();
+
+  // Circle
+  wCtx.beginPath();
+  wCtx.arc(x, y, size * 0.7, 0, Math.PI * 2);
+  wCtx.stroke();
+
+  // Center dot
+  if (active) {
+    wCtx.fillStyle = col;
+    wCtx.beginPath();
+    wCtx.arc(x, y, 2.5, 0, Math.PI * 2);
+    wCtx.fill();
+  }
+  wCtx.restore();
+}
+
+// ============================================================
+// Draw origin point at bottom center
+// ============================================================
+function drawOrigin() {
+  const x = W / 2, y = H - 6;
+  wCtx.save();
+  wCtx.globalAlpha = 0.6;
+  wCtx.fillStyle   = '#e8001c';
+  wCtx.shadowBlur  = 16;
+  wCtx.shadowColor = '#ff0000';
+  wCtx.beginPath();
+  wCtx.arc(x, y, 6, 0, Math.PI * 2);
+  wCtx.fill();
+
+  // Pulse ring
+  const t = (Date.now() % 1200) / 1200;
+  wCtx.globalAlpha = (1 - t) * 0.5;
+  wCtx.strokeStyle = '#ff4444';
+  wCtx.lineWidth   = 1.5;
+  wCtx.shadowBlur  = 12;
+  wCtx.beginPath();
+  wCtx.arc(x, y, 6 + t * 20, 0, Math.PI * 2);
+  wCtx.stroke();
+  wCtx.restore();
+}
+
+
+// ============================================================
+// 12. MAIN ANIMATION LOOP
+// ============================================================
+function animate() {
+  requestAnimationFrame(animate);
+
+  // --- Background particles ---
+  pCtx.clearRect(0, 0, W, H);
+  bgParticles.forEach(p => { p.update(palmActive); p.draw(); });
+
+  // --- Web canvas ---
+  wCtx.clearRect(0, 0, W, H);
+
+  // Active web shots
+  for (let i = activeShots.length - 1; i >= 0; i--) {
+    activeShots[i].update();
+    activeShots[i].draw();
+    if (activeShots[i].done) activeShots.splice(i, 1);
+  }
+
+  // Burst impact particles
+  for (let i = burstParticles.length - 1; i >= 0; i--) {
+    burstParticles[i].update();
+    burstParticles[i].draw();
+    if (burstParticles[i].dead) burstParticles.splice(i, 1);
+  }
+
+  // Crosshair at fingertip
+  drawCrosshair(fingerX, fingerY, spideyActive);
+
+  // Origin marker
+  drawOrigin();
+}
+
+
+// ============================================================
+// START IT ALL
+// ============================================================
+animate();
+startCamera();
+</script>
+</body>
+</html>
